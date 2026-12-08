@@ -12,6 +12,12 @@ from tqdm import tqdm
 init(autoreset=True)
 
 
+def rmtree_force(path):
+    """Remove a directory tree robustly on macOS (Finder .DS_Store races)."""
+    if os.path.exists(path):
+        subprocess.run(["rm", "-rf", path], check=True)
+
+
 def print_banner():
     banner = f"""
 {Fore.MAGENTA}
@@ -150,10 +156,24 @@ def main():
         # Step 2: Download and extract the latest OpenJDK
         jdk_tar_path = os.path.join(temp_dir, "openjdk.tar.gz")
         helper.download_file(java_url, jdk_tar_path)
+        if os.path.exists(jdk_dir):
+            rmtree_force(jdk_dir)
+        os.makedirs(jdk_dir, exist_ok=True)
         helper.extract_tar_gz(jdk_tar_path, jdk_dir)
-        jdk_extracted_dir = os.path.join(jdk_dir, os.listdir(jdk_dir)[0])
+        jdk_entries = [
+            d
+            for d in os.listdir(jdk_dir)
+            if os.path.isdir(os.path.join(jdk_dir, d)) and not d.startswith(".")
+        ]
+        if len(jdk_entries) != 1:
+            raise RuntimeError(
+                f"Expected 1 JDK directory in {jdk_dir}, found: {jdk_entries}"
+            )
+        jdk_extracted_dir = os.path.join(jdk_dir, jdk_entries[0])
         # Place JDK in the correct location within the app bundle
         jdk_final_app_dir = os.path.join(app_dir, "Contents", "Resources", "jdk")
+        if os.path.exists(jdk_final_app_dir):
+            rmtree_force(jdk_final_app_dir)
         shutil.copytree(jdk_extracted_dir, jdk_final_app_dir)
 
     except Exception as e:
@@ -164,10 +184,24 @@ def main():
         # Step 3: Download and extract the latest Ghidra
         ghidra_zip_path = os.path.join(temp_dir, "ghidra.zip")
         helper.download_file(ghidra_url, ghidra_zip_path)
+        if os.path.exists(ghidra_dir):
+            rmtree_force(ghidra_dir)
+        os.makedirs(ghidra_dir, exist_ok=True)
         helper.extract_zip(ghidra_zip_path, ghidra_dir)
-        ghidra_extracted_dir = os.path.join(ghidra_dir, os.listdir(ghidra_dir)[0])
+        ghidra_entries = [
+            d
+            for d in os.listdir(ghidra_dir)
+            if os.path.isdir(os.path.join(ghidra_dir, d)) and not d.startswith(".")
+        ]
+        if len(ghidra_entries) != 1:
+            raise RuntimeError(
+                f"Expected 1 Ghidra directory in {ghidra_dir}, found: {ghidra_entries}"
+            )
+        ghidra_extracted_dir = os.path.join(ghidra_dir, ghidra_entries[0])
         # Place Ghidra in the correct location within the app bundle
         ghidra_final_app_dir = os.path.join(app_dir, "Contents", "Resources", "ghidra")
+        if os.path.exists(ghidra_final_app_dir):
+            rmtree_force(ghidra_final_app_dir)
         shutil.copytree(ghidra_extracted_dir, ghidra_final_app_dir)
 
         # Step 5: Add execute permissions to the Ghidra launcher scripts
@@ -177,6 +211,11 @@ def main():
 
         print(
             f"{Fore.GREEN}Ghidra installation completed successfully!{Style.RESET_ALL}"
+        )
+        print(f"{Fore.CYAN}App bundle: {app_dir}{Style.RESET_ALL}")
+        print(
+            f"{Fore.CYAN}Copy to Applications with:{Style.RESET_ALL}\n"
+            f"  cp -R \"{app_dir}\" \"{applications_dir}/\""
         )
 
     except Exception as e:
