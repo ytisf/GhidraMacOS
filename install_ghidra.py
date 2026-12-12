@@ -35,7 +35,7 @@ def print_banner():
 
 # URLs
 java_url = "https://download.java.net/java/GA/jdk25.0.1/2fbf10d8c78e40bd87641c434705079d/8/GPL/openjdk-25.0.1_macos-aarch64_bin.tar.gz"
-ghidra_url = "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.0_build/ghidra_12.0_PUBLIC_20251205.zip"
+ghidra_url = "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
 
 # Paths
 cwd = os.getcwd()
@@ -117,8 +117,21 @@ class Helper:
     def extract_tar_gz(self, file_path, dest_dir):
         try:
             print(f"{Fore.YELLOW}Extracting {file_path} to {dest_dir}{Style.RESET_ALL}")
+            # A previous (possibly partial) extraction leaves read-only files
+            # (e.g. mode 0444) that can't be overwritten; clear them first.
+            for root, dirs, files in os.walk(dest_dir):
+                for name in dirs + files:
+                    p = os.path.join(root, name)
+                    if not os.path.islink(p):
+                        os.chmod(p, 0o755 if os.path.isdir(p) else 0o644)
             with tarfile.open(file_path, "r:gz") as tar_ref:
-                tar_ref.extractall(dest_dir)
+                # The "tar" filter keeps modes (needed for executables) while
+                # silencing the 3.14 deprecation warning; extract() below
+                # ensures owner-writable so reruns can overwrite.
+                for member in tar_ref:
+                    if not member.issym() and not member.islnk():
+                        member.mode |= 0o200
+                    tar_ref.extract(member, dest_dir, filter="tar")
         except Exception as e:
             print(f"{Fore.RED}Error extracting {file_path}: {e}{Style.RESET_ALL}")
             raise
@@ -174,6 +187,18 @@ def main():
         helper.add_execute_permissions(launch_script_path)
         helper.add_execute_permissions(ghidra_run_path)
         helper.add_execute_permissions(pyghidra_run_path)
+
+        # Step 6: Build native components (decompiler etc.), which the release
+        # does not ship for macOS. Needs Xcode CLT and internet (Gradle wrapper).
+        print(f"{Fore.YELLOW}Building native components...{Style.RESET_ALL}")
+        gradle_dir = os.path.join(ghidra_final_app_dir, "support", "gradle")
+        env = dict(
+            os.environ,
+            JAVA_HOME=os.path.join(jdk_final_app_dir, "Contents", "Home"),
+        )
+        subprocess.run(
+            ["sh", "./gradlew", "buildNatives"], cwd=gradle_dir, env=env, check=True
+        )
 
         print(
             f"{Fore.GREEN}Ghidra installation completed successfully!{Style.RESET_ALL}"
